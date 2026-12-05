@@ -127,6 +127,17 @@ requests filtered by artist or album. Zero or negative values mean unlimited
 results, as with `maxResultsAlbumCovers`. This limit does not restrict the
 candidates used by `/api/random-track`.
 
+`GET /api/albums`, `/api/tracks`, `/api/artists`, and `/api/artist-geo/{kind}`
+accept a non-negative `offset` and a `seed` of up to 128 characters. Their
+responses include `pagination` with `seed`, `offset`, `limit`, `hasMore`, and
+the filtered `total` before paging.
+When no seed is supplied, the server generates one. Pass it back unchanged with
+the next offset to retain the same ordering. Random album and track ordering,
+and `sort=random` for artists, use a deterministic SHA-256 SQLite function on
+the item ID and seed. Other sort modes retain their existing ordering. Filtering
+and sorting happen before the configured limit; a non-positive limit is unlimited.
+The order is stable while the loaded library and filters remain unchanged.
+
 The `/api/tracks` response also includes an `album` field. When every matching
 track (before the `maxResults` limit) references the same album ID, it
 contains that album's metadata in the same shape as `/api/album`

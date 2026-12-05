@@ -197,9 +197,15 @@ async def test_api_tracks_filtered(app: Application):
     assert data["album"] is None
 
 
-@pytest.mark.parametrize("value, expected_count", [("true", 1), ("1", 1), ("false", 0), ("0", 0)])
-@pytest.mark.parametrize("flag", ["hasspotify", "hasmedia", "haslyricstxt", "haslyricslrc"])
-async def test_api_tracks_boolean_flag(app: Application, flag: str, value: str, expected_count: int):
+@pytest.mark.parametrize(
+    "value, expected_count", [("true", 1), ("1", 1), ("false", 0), ("0", 0)]
+)
+@pytest.mark.parametrize(
+    "flag", ["hasspotify", "hasmedia", "haslyricstxt", "haslyricslrc"]
+)
+async def test_api_tracks_boolean_flag(
+    app: Application, flag: str, value: str, expected_count: int
+):
     if flag == "haslyricstxt":
         expected_count = 1 - expected_count
     client = TestClient(app)
@@ -220,15 +226,21 @@ async def test_api_tracks_boolean_flag(app: Application, flag: str, value: str, 
 
 
 @pytest.mark.parametrize("endpoint", ["tracks", "album", "random-track"])
-@pytest.mark.parametrize("flag", ["hasspotify", "hasmedia", "haslyricstxt", "haslyricslrc"])
+@pytest.mark.parametrize(
+    "flag", ["hasspotify", "hasmedia", "haslyricstxt", "haslyricslrc"]
+)
 @pytest.mark.parametrize("value", ["", "yes"])
-async def test_api_invalid_track_flag(app: Application, endpoint: str, flag: str, value: str):
+async def test_api_invalid_track_flag(
+    app: Application, endpoint: str, flag: str, value: str
+):
     response = await TestClient(app).get(f"/api/{endpoint}?{flag}={value}")
     assert response.status == 400
 
 
 @pytest.mark.parametrize("has_lyrics_lrc, expected_count", [("true", 1), ("false", 0)])
-async def test_api_combined_track_flags(app: Application, has_lyrics_lrc: str, expected_count: int):
+async def test_api_combined_track_flags(
+    app: Application, has_lyrics_lrc: str, expected_count: int
+):
     query = f"hasspotify=true&hasmedia=true&haslyricstxt=false&haslyricslrc={has_lyrics_lrc}&genre=Rock"
     client = TestClient(app)
     response = await client.get("/api/tracks?" + query)
@@ -265,9 +277,13 @@ async def test_api_relations_use_ids_after_paths_change(db_file: Path):
 
 
 @pytest.mark.parametrize("relation_id", [None, 99])
-async def test_api_retains_tracks_without_related_rows(db_file: Path, relation_id: int | None):
+async def test_api_retains_tracks_without_related_rows(
+    db_file: Path, relation_id: int | None
+):
     with sqlite3.connect(db_file) as conn:
-        conn.execute("UPDATE track SET albumid = ?, artistid = ?", (relation_id, relation_id))
+        conn.execute(
+            "UPDATE track SET albumid = ?, artistid = ?", (relation_id, relation_id)
+        )
     application = create_app(
         MediatunesServiceConfig(
             mediascan_database_file_path=f"sqlite:///{db_file}",
@@ -358,7 +374,9 @@ async def test_api_tracks_single_album_without_metadata(db_file: Path):
     assert data["album"] is None
 
 
-async def test_api_tracks_single_album_ignores_max_results(multi_album_app: Application):
+async def test_api_tracks_single_album_ignores_max_results(
+    multi_album_app: Application,
+):
     get_config(multi_album_app).max_results = 1
     response = await TestClient(multi_album_app).get("/api/tracks?genre=Jazz")
     assert response.status == 200
@@ -406,7 +424,9 @@ async def test_api_tracks_max_results_after_sorting(multi_album_app: Application
     "query, expected_title",
     [("{flag}=true", "Track 1"), ("{flag}=false", "Other Track"), ("", "Other Track")],
 )
-@pytest.mark.parametrize("flag", ["hasspotify", "hasmedia", "haslyricstxt", "haslyricslrc"])
+@pytest.mark.parametrize(
+    "flag", ["hasspotify", "hasmedia", "haslyricstxt", "haslyricslrc"]
+)
 async def test_api_tracks_boolean_flag_before_limit(
     multi_album_app: Application, flag: str, query: str, expected_title: str
 ):
@@ -416,9 +436,13 @@ async def test_api_tracks_boolean_flag_before_limit(
         {"Track 1": "1990", "Other Track": "2010", "Second Track": "2000"}
     )
     get_config(multi_album_app).max_results = 1
-    response = await TestClient(multi_album_app).get("/api/tracks?sort=year&" + query.format(flag=flag))
+    response = await TestClient(multi_album_app).get(
+        "/api/tracks?sort=year&" + query.format(flag=flag)
+    )
     assert response.status == 200
-    assert [track["title"] for track in (await response.json())["files"]] == [expected_title]
+    assert [track["title"] for track in (await response.json())["files"]] == [
+        expected_title
+    ]
 
 
 async def test_api_albums(app: Application):
@@ -518,12 +542,12 @@ async def test_get_trackstreaming_filters_without_changing_loaded_table(
     assert [
         streaming_data.streaming_service for streaming_data in result
     ] == expected_services
-    assert [
-        streaming_data.streaming_track_url for streaming_data in result
-    ] == [
-        "https://open.spotify.com/track/spotify-track-1"
-        if service == "spotify"
-        else "https://music.apple.com/track/apple-track-2"
+    assert [streaming_data.streaming_track_url for streaming_data in result] == [
+        (
+            "https://open.spotify.com/track/spotify-track-1"
+            if service == "spotify"
+            else "https://music.apple.com/track/apple-track-2"
+        )
         for service in expected_services
     ]
     assert get_mediascan_db_trackstreaming(app)["trackid"].tolist() == [1, 2]
@@ -611,7 +635,9 @@ async def test_api_trackstreaming_filters_by_track_id_only(app: Application):
 
 
 @pytest.mark.parametrize("query", ["", "?trackid=nope"])
-async def test_api_trackstreaming_requires_integer_track_id(app: Application, query: str):
+async def test_api_trackstreaming_requires_integer_track_id(
+    app: Application, query: str
+):
     response = await TestClient(app).get("/api/trackstreaming" + query)
 
     assert response.status == 400
@@ -773,7 +799,9 @@ async def test_api_album_matches_id_not_name(db_file: Path):
         )
     )
     await application.start()
-    resp = await TestClient(application).get("/api/album?artist=Artist%20Two&album=Album")
+    resp = await TestClient(application).get(
+        "/api/album?artist=Artist%20Two&album=Album"
+    )
     assert resp.status == 200
     assert await resp.json() == {
         "album": {
@@ -861,6 +889,120 @@ async def test_api_albums_distinct_paths_and_no_tracks(multi_album_app: Applicat
     assert (await resp.json())["albums"] == []
 
 
+@pytest.mark.parametrize(
+    "endpoint,key,identity",
+    [
+        ("albums", "albums", "coverPath"),
+        ("tracks", "files", "id"),
+        ("artists?sort=random", "artists", "name"),
+    ],
+)
+async def test_api_seeded_pagination(
+    multi_album_app: Application, endpoint: str, key: str, identity: str
+):
+    config = get_config(multi_album_app)
+    config.max_results = 1
+    config.max_results_album_covers = 1
+    client = TestClient(multi_album_app)
+    separator = "&" if "?" in endpoint else "?"
+    response = await client.get(f"/api/{endpoint}")
+    first = await response.json()
+    assert response.status == 200
+    seed = first["pagination"]["seed"]
+    assert seed and first["pagination"]["hasMore"]
+    first_again = await (
+        await client.get(f"/api/{endpoint}{separator}seed={seed}")
+    ).json()
+    assert first_again[key] == first[key]
+    seen = []
+    page = first
+    offset = 0
+    expected_total = 2 if key == "artists" else 3
+    while True:
+        assert page["pagination"]["seed"] == seed
+        assert page["pagination"]["offset"] == offset
+        assert page["pagination"]["total"] == expected_total
+        seen.extend(item[identity] for item in page[key])
+        if not page["pagination"]["hasMore"]:
+            break
+        offset += 1
+        page = await (
+            await client.get(f"/api/{endpoint}{separator}seed={seed}&offset={offset}")
+        ).json()
+    assert len(seen) == len(set(seen))
+    assert len(seen) == expected_total
+
+
+@pytest.mark.parametrize(
+    "endpoint,key,query,total",
+    [
+        ("albums", "albums", "explicitCover=false", 2),
+        ("tracks", "files", "genre=Jazz", 2),
+        ("artists", "artists", "sort=name", 2),
+        ("tracks", "files", "artist=Missing", 0),
+    ],
+)
+async def test_api_total_counts_filtered_results_before_offset(
+    multi_album_app: Application, endpoint: str, key: str, query: str, total: int
+):
+    get_config(multi_album_app).max_results = 1
+    get_config(multi_album_app).max_results_album_covers = 1
+    response = await TestClient(multi_album_app).get(
+        f"/api/{endpoint}?{query}&seed=example&offset=100"
+    )
+    data = await response.json()
+    assert response.status == 200
+    assert data[key] == []
+    assert data["pagination"]["total"] == total
+    assert data["pagination"]["hasMore"] is False
+
+
+@pytest.mark.parametrize(
+    "endpoint", ["albums", "tracks", "artists", "artist-geo/cities"]
+)
+@pytest.mark.parametrize("offset", ["-1", "abc", "9223372036854775808"])
+async def test_api_rejects_invalid_pagination_offsets(
+    app: Application, endpoint: str, offset: str
+):
+    response = await TestClient(app).get(f"/api/{endpoint}?offset={offset}")
+    assert response.status == 400
+
+
+async def test_api_geo_pagination_and_unlimited_results(db_file: Path):
+    with sqlite3.connect(db_file) as conn:
+        conn.execute(
+            "INSERT INTO artist (path, name, countrycode, regioncode, city, languagecode) "
+            "VALUES ('/other', 'Other', 'US', 'US-AL', 'Mobile', 'en')"
+        )
+    application = create_app(
+        MediatunesServiceConfig(
+            mediascan_database_file_path=f"sqlite:///{db_file}",
+            server_config=ServerConfig(url_prefix="/api"),
+        )
+    )
+    await application.start()
+    client = TestClient(application)
+    get_config(application).max_results = 1
+    first = await (await client.get("/api/artist-geo/cities")).json()
+    assert first["pagination"]["hasMore"] is True
+    assert first["pagination"]["total"] == 2
+    seed = first["pagination"]["seed"]
+    second = await (
+        await client.get(f"/api/artist-geo/cities?seed={seed}&offset=1")
+    ).json()
+    assert second["pagination"]["seed"] == seed
+    assert second["pagination"]["total"] == 2
+    assert second["pagination"]["hasMore"] is False
+    assert first["items"][0]["criteria"] != second["items"][0]["criteria"]
+    get_config(application).max_results = 0
+    unlimited = await (
+        await client.get(f"/api/artist-geo/cities?seed={seed}&offset=1")
+    ).json()
+    assert len(unlimited["items"]) == 1
+    assert unlimited["pagination"]["total"] == 2
+    assert unlimited["pagination"]["hasMore"] is False
+
+
 async def test_api_albums_hascover_filter_before_limit(multi_album_app: Application):
     get_config(multi_album_app).max_results_album_covers = 1
     client = TestClient(multi_album_app)
@@ -872,7 +1014,9 @@ async def test_api_albums_hascover_filter_before_limit(multi_album_app: Applicat
 
     get_config(multi_album_app).max_results_album_covers = 0
     response = await client.get("/api/albums?hascover=true&explicitCover=false")
-    assert [album["album"] for album in (await response.json())["albums"]] == ["Standalone"]
+    assert [album["album"] for album in (await response.json())["albums"]] == [
+        "Standalone"
+    ]
 
 
 @pytest.mark.parametrize("sort", ["artist", "album", "year", "random"])
@@ -884,8 +1028,12 @@ async def test_api_albums_limit_and_sort(multi_album_app: Application, sort: str
     assert len((await resp.json())["albums"]) == 1
 
 
-@pytest.mark.parametrize("sort, field", [("artist", "artist"), ("album", "album"), ("year", "year")])
-async def test_api_albums_sort_order(multi_album_app: Application, sort: str, field: str):
+@pytest.mark.parametrize(
+    "sort, field", [("artist", "artist"), ("album", "album"), ("year", "year")]
+)
+async def test_api_albums_sort_order(
+    multi_album_app: Application, sort: str, field: str
+):
     resp = await TestClient(multi_album_app).get("/api/albums?sort=" + sort)
     assert resp.status == 200
     values = [album[field] for album in (await resp.json())["albums"]]
@@ -898,10 +1046,14 @@ async def test_api_albums_cover_root(app: Application):
     config.album_covers_path = "/covers/"
     resp = await TestClient(app).get("/api/albums")
     assert resp.status == 200
-    assert (await resp.json())["albums"][0]["coverPath"] == "/covers/A/Artist One/Album [2000]/cover.jpg"
+    assert (await resp.json())["albums"][0][
+        "coverPath"
+    ] == "/covers/A/Artist One/Album [2000]/cover.jpg"
 
 
-@pytest.mark.parametrize("value, status", [("true", 200), ("false", 404), ("0", 404), ("1", 200)])
+@pytest.mark.parametrize(
+    "value, status", [("true", 200), ("false", 404), ("0", 404), ("1", 200)]
+)
 async def test_api_album_explicit_cover(app: Application, value: str, status: int):
     resp = await TestClient(app).get("/api/album?explicitCover=" + value)
     assert resp.status == status
@@ -913,6 +1065,43 @@ async def test_api_artists(app: Application):
     assert resp.status == 200
     data = await resp.json()
     assert data["artists"] == [{"name": "Artist One", "count": 1}]
+
+
+@pytest.mark.parametrize("limit, expected_count", [(1, 1), (0, 2), (-1, 2)])
+async def test_api_artist_lists_respect_max_results(
+    db_file: Path, limit: int, expected_count: int
+):
+    with sqlite3.connect(db_file) as conn:
+        conn.execute(
+            "INSERT INTO artist (path, name, countrycode, regioncode, city, languagecode) "
+            "VALUES ('/data/Music/B/Artist Two', 'Artist Two', 'CA', '', '', 'en')"
+        )
+        conn.execute(
+            "INSERT INTO track (id, path, albumid, artistid, title, artist, albumartist, album, genre, year) "
+            "VALUES (2, '/data/Music/B/Artist Two/Track.mp3', 1, 2, 'Track Two', "
+            "'Artist Two', 'Artist Two', 'Album Two', 'Rock', '2000')"
+        )
+    application = create_app(
+        MediatunesServiceConfig(
+            mediascan_database_file_path=f"sqlite:///{db_file}",
+            server_config=ServerConfig(url_prefix="/api"),
+        )
+    )
+    await application.start()
+    get_config(application).max_results = limit
+    client = TestClient(application)
+
+    artists_response = await client.get("/api/artists")
+    assert artists_response.status == 200
+    assert len((await artists_response.json())["artists"]) == expected_count
+
+    wordcloud_response = await client.get("/api/wordcloud/artists")
+    assert wordcloud_response.status == 200
+    assert len((await wordcloud_response.json())["words"]) == expected_count
+
+    geo_response = await client.get("/api/artist-geo/countries")
+    assert geo_response.status == 200
+    assert len((await geo_response.json())["items"]) == expected_count
 
 
 async def test_api_artist(app: Application):
@@ -1086,7 +1275,9 @@ async def test_api_track_selection_explicit_cover(
     client = TestClient(multi_album_app)
     response = await client.get("/api/tracks?" + query)
     assert response.status == 200
-    assert {file["title"] for file in (await response.json())["files"]} == expected_titles
+    assert {
+        file["title"] for file in (await response.json())["files"]
+    } == expected_titles
 
     response = await client.get("/api/random-track?" + query)
     assert response.status == (200 if expected_titles else 404)
@@ -1112,5 +1303,7 @@ async def test_api_random_track_explicit_cover_without_metadata(
     )
     await application.start()
     client = TestClient(application)
-    assert (await client.get("/api/random-track?explicitCover=" + explicit_cover)).status == 404
+    assert (
+        await client.get("/api/random-track?explicitCover=" + explicit_cover)
+    ).status == 404
     assert (await client.get("/api/random-track")).status == 200

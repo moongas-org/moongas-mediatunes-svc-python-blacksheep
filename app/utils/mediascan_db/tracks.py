@@ -19,7 +19,8 @@ from app.types.arg_types import (
     args_dict_to_str,
 )
 from app.types.config.mediatunes_svc_config import MediatunesServiceConfig
-from app.utils.app_utils import get_config, get_mediascan_db_albums
+from app.utils.app_utils import get_config, get_mediascan_db_albums, get_state
+from app.utils.pagination import seeded_positions
 
 
 def df_to_track_data_with_album_and_artist_data_list(
@@ -30,8 +31,7 @@ def df_to_track_data_with_album_and_artist_data_list(
         rows["track_year"].replace("", pd.NA), errors="raise"
     )
     return [
-        row_to_track_data_with_album_and_artist_data(row)
-        for row in rows.itertuples()
+        row_to_track_data_with_album_and_artist_data(row) for row in rows.itertuples()
     ]
 
 
@@ -209,7 +209,9 @@ def _album_metadata_columns(albums: pd.DataFrame) -> pd.DataFrame:
         "name": "album_name" if "album_name" in albums else "name",
         "year": "album_year" if "album_year" in albums else "year",
         "explicitcover": (
-            "album_explicitcover" if "album_explicitcover" in albums else "explicitcover"
+            "album_explicitcover"
+            if "album_explicitcover" in albums
+            else "explicitcover"
         ),
     }
     return albums[[column_names[column] for column in column_names]].rename(
@@ -218,16 +220,40 @@ def _album_metadata_columns(albums: pd.DataFrame) -> pd.DataFrame:
 
 
 def get_tracks(
-    app: Application, tracks: pd.DataFrame, args: ArgsDict
+    app: Application,
+    tracks: pd.DataFrame,
+    args: ArgsDict,
+    pagination: tuple[str, int] | None = None,
 ) -> TracksResult:
+    return get_tracks_with_total(app, tracks, args, pagination)[0]
+
+
+def get_tracks_with_total(
+    app: Application,
+    tracks: pd.DataFrame,
+    args: ArgsDict,
+    pagination: tuple[str, int] | None = None,
+) -> tuple[TracksResult, int]:
     filtered = filter_tracks(app, tracks, args)
+    total = len(filtered)
     album = get_single_album(app, filtered)
 
     sort = ArgValues.Scalar.Enum.Sort.Random
     if ArgTypes.Scalar.Enum.Sort in args:
         sort = args[ArgTypes.Scalar.Enum.Sort]
 
-    if (
+    if pagination is not None and sort == ArgValues.Scalar.Enum.Sort.Random:
+        seed, offset = pagination
+        limit = get_config(app).max_results
+        positions = seeded_positions(
+            get_state(app).engine,
+            filtered["id"].astype(str).tolist(),
+            seed,
+            offset,
+            limit + 1 if limit > 0 else 0,
+        )
+        filtered = filtered.iloc[positions]
+    elif (
         ArgTypes.List.Str.Album not in args
         and ArgTypes.List.Str.Artist not in args
         and ArgTypes.List.Str.AlbumArtist not in args
@@ -238,11 +264,17 @@ def get_tracks(
             filtered = filtered.sample(frac=1)
 
     max_results = get_config(app).max_results
-    if max_results > 0:
+    if pagination is not None and sort != ArgValues.Scalar.Enum.Sort.Random:
+        offset = pagination[1]
+        filtered = filtered.iloc[
+            offset : offset + max_results + 1 if max_results > 0 else None
+        ]
+    elif pagination is None and max_results > 0:
         filtered = filtered.head(max_results)
 
-    return TracksResult(
-        df_to_track_data_with_album_and_artist_data_list(filtered), album
+    return (
+        TracksResult(df_to_track_data_with_album_and_artist_data_list(filtered), album),
+        total,
     )
 
 
@@ -286,9 +318,7 @@ def get_cover_path(
     return get_album_cover_path(config, Path(track.album_path))
 
 
-def get_album_cover_path(
-    config: MediatunesServiceConfig, dir_path: Path
-) -> Path:
+def get_album_cover_path(config: MediatunesServiceConfig, dir_path: Path) -> Path:
     if config.album_covers_path != config.playback_methods.local.media_path:
         dir_path = Path(
             str(dir_path).replace(

@@ -8,6 +8,7 @@ app/utils/mediascan_db/.
 """
 
 import random
+import secrets
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -25,8 +26,9 @@ from app.utils.app_utils import (
     get_mediascan_db_albums,
     get_mediascan_db_artists,
     get_mediascan_db_tracks_album_artist_joined,
+    get_state,
 )
-from app.utils.mediascan_db.albums import get_album, get_albums
+from app.utils.mediascan_db.albums import get_album, get_albums_with_total
 from app.utils.mediascan_db.artists import (
     LanguageNames,
     get_artist,
@@ -40,12 +42,13 @@ from app.utils.mediascan_db.tracks import (
     get_artist_counts,
     get_cover_path,
     get_genre_counts,
-    get_tracks,
+    get_tracks_with_total,
     get_tracks_list,
     get_word_cloud_data_genres,
 )
 from app.utils.mediascan_db.trackstreaming import get_trackstreaming
 from app.utils.request_args_utils import get_request_args
+from app.utils.pagination import seeded_positions
 
 
 class AlbumRow(NamedTuple):
@@ -79,6 +82,31 @@ class ArtistRow(NamedTuple):
     regioncode: str
     city: str
     languagecode: str
+
+
+def _pagination_args(request: Request) -> tuple[str, int]:
+    seeds = request.query.get("seed")
+    seed = seeds[0] if seeds else secrets.token_hex(8)
+    offsets = request.query.get("offset")
+    try:
+        offset = int(offsets[0]) if offsets else 0
+    except ValueError as ex:
+        raise BadRequest("offset must be a non-negative integer.") from ex
+    if offset < 0 or offset > 2**63 - 1 or len(seed) > 128:
+        raise BadRequest("Invalid pagination parameters.")
+    return seed, offset
+
+
+def _pagination_metadata(
+    seed: str, offset: int, limit: int, count: int, total: int
+) -> Dict[str, Any]:
+    return {
+        "seed": seed,
+        "offset": offset,
+        "limit": limit,
+        "hasMore": limit > 0 and count > limit,
+        "total": total,
+    }
 
 
 def _artist_geo_counts(app: Application, kind: str) -> List[Dict[str, Any]]:
@@ -178,12 +206,18 @@ def register_routes(app: Application, url_prefix: str = "") -> None:
     @app.router.get(url_prefix + "/albums")
     async def albums(request: Request) -> Response:
         args = get_request_args(request)
+        seed, offset = _pagination_args(request)
         app.logger.debug("api/albums args=%s", args_dict_to_str(args))
-        album_list = get_albums(
+        album_list, total = get_albums_with_total(
             app,
             get_mediascan_db_albums(app),
             args,
+            (seed, offset),
         )
+        limit = get_config(app).max_results_album_covers
+        pagination = _pagination_metadata(seed, offset, limit, len(album_list), total)
+        if limit > 0:
+            album_list = album_list[:limit]
         return json(
             {
                 "albums": [
@@ -195,7 +229,8 @@ def register_routes(app: Application, url_prefix: str = "") -> None:
                         "explicitCover": album.explicit_cover,
                     }
                     for album in album_list
-                ]
+                ],
+                "pagination": pagination,
             }
         )
 
@@ -220,18 +255,25 @@ def register_routes(app: Application, url_prefix: str = "") -> None:
     @app.router.get(url_prefix + "/tracks")
     async def tracks(request: Request) -> Response:
         args = get_request_args(request)
+        seed, offset = _pagination_args(request)
         app.logger.debug("api/tracks args=%s", args_dict_to_str(args))
-        track_list, album_row = get_tracks(
+        (track_list, album_row), total = get_tracks_with_total(
             app,
             get_mediascan_db_tracks_album_artist_joined(app),
             args,
+            (seed, offset),
         )
+        limit = get_config(app).max_results
+        pagination = _pagination_metadata(seed, offset, limit, len(track_list), total)
+        if limit > 0:
+            track_list = track_list[:limit]
         cover_path: Path = Path()
         if len(track_list):
             cover_path = get_cover_path(get_config(app), track_list[0])
         return json(
             {
                 "files": [asdict(t) for t in track_list],
+                "pagination": pagination,
                 "coverPath": str(cover_path),
                 "album": (
                     _album_json(cast(AlbumRow, album_row))
@@ -253,11 +295,7 @@ def register_routes(app: Application, url_prefix: str = "") -> None:
 
         matching_mediafiles = get_mediafiles(app, track_id)
         return json(
-            {
-                "mediafiles": [
-                    asdict(mediafile) for mediafile in matching_mediafiles
-                ]
-            }
+            {"mediafiles": [asdict(mediafile) for mediafile in matching_mediafiles]}
         )
 
     @app.router.get(url_prefix + "/trackstreaming")
@@ -274,8 +312,7 @@ def register_routes(app: Application, url_prefix: str = "") -> None:
         return json(
             {
                 "trackstreaming": [
-                    asdict(streaming_data)
-                    for streaming_data in matching_trackstreaming
+                    asdict(streaming_data) for streaming_data in matching_trackstreaming
                 ]
             }
         )
@@ -283,18 +320,34 @@ def register_routes(app: Application, url_prefix: str = "") -> None:
     @app.router.get(url_prefix + "/artists")
     async def artists(request: Request) -> Response:
         args = get_request_args(request)
+        seed, offset = _pagination_args(request)
         app.logger.debug("api/artists args=%s", args_dict_to_str(args))
         artist_counts = get_artist_counts(
             app,
             get_mediascan_db_tracks_album_artist_joined(app),
             args,
         )
+        limit = get_config(app).max_results
+        entries = list(artist_counts.items())
+        total = len(entries)
+        if request.query.get("sort") == ["random"]:
+            positions = seeded_positions(
+                get_state(app).engine,
+                [name for name, _ in entries],
+                seed,
+                offset,
+                limit + 1 if limit > 0 else 0,
+            )
+            entries = [entries[position] for position in positions]
+        else:
+            entries = entries[offset : offset + limit + 1 if limit > 0 else None]
+        pagination = _pagination_metadata(seed, offset, limit, len(entries), total)
+        if limit > 0:
+            entries = entries[:limit]
         return json(
             {
-                "artists": [
-                    {"name": name, "count": count}
-                    for name, count in artist_counts.items()
-                ]
+                "artists": [{"name": name, "count": count} for name, count in entries],
+                "pagination": pagination,
             }
         )
 
@@ -344,11 +397,19 @@ def register_routes(app: Application, url_prefix: str = "") -> None:
         )
 
     @app.router.get(url_prefix + "/artist-geo/{kind}")
-    async def artist_geo(kind: str) -> Response:
+    async def artist_geo(kind: str, request: Request) -> Response:
         """kind is one of: countries, regions, cities, languages"""
         if kind not in ("countries", "regions", "cities", "languages"):
             raise NotFound()
-        return json({"items": _artist_geo_counts(app, kind)})
+        seed, offset = _pagination_args(request)
+        limit = get_config(app).max_results
+        items = _artist_geo_counts(app, kind)
+        total = len(items)
+        items = items[offset : offset + limit + 1 if limit > 0 else None]
+        pagination = _pagination_metadata(seed, offset, limit, len(items), total)
+        if limit > 0:
+            items = items[:limit]
+        return json({"items": items, "pagination": pagination})
 
     @app.router.get(url_prefix + "/wordcloud/genres")
     async def wordcloud_genres() -> Response:
