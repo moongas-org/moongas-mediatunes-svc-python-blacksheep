@@ -204,5 +204,17 @@
     "whisperx",
     "Winterkalte",
     "Zamrock"
+  ],
+  "cSpell.words": [
+    "countrycode",
+    "executemany",
+    "explicitcover",
+    "haslyricslrc",
+    "haslyricstxt",
+    "hasmedia",
+    "languagecode",
+    "regioncode",
+    "streamingtrackid",
+    "streamingtrackurl"
   ]
 }

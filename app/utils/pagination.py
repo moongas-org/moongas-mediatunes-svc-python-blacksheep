@@ -13,12 +13,14 @@ def seeded_positions(
         sqlite_connection = connection.driver_connection
         if not isinstance(sqlite_connection, sqlite3.Connection):
             raise TypeError("Seeded pagination requires a SQLite database")
+
+        def seed_hash(identifier: str, value: str) -> str:
+            return hashlib.sha256(f"{identifier}:{value}".encode("utf-8")).hexdigest()
+
         sqlite_connection.create_function(
             "SEED_HASH",
             2,
-            lambda identifier, value: hashlib.sha256(
-                f"{identifier}:{value}".encode("utf-8")
-            ).hexdigest(),
+            seed_hash,
             deterministic=True,
         )
         sqlite_connection.execute(

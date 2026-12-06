@@ -5,6 +5,7 @@
 from functools import partial
 from pathlib import Path
 import sqlite3
+from typing import Any, cast
 
 import pytest
 from blacksheep import Application
@@ -906,15 +907,14 @@ async def test_api_seeded_pagination(
     client = TestClient(multi_album_app)
     separator = "&" if "?" in endpoint else "?"
     response = await client.get(f"/api/{endpoint}")
-    first = await response.json()
+    first = cast(dict[str, Any], await response.json())
     assert response.status == 200
     seed = first["pagination"]["seed"]
     assert seed and first["pagination"]["hasMore"]
-    first_again = await (
-        await client.get(f"/api/{endpoint}{separator}seed={seed}")
-    ).json()
+    first_again_response = await client.get(f"/api/{endpoint}{separator}seed={seed}")
+    first_again = cast(dict[str, Any], await first_again_response.json())
     assert first_again[key] == first[key]
-    seen = []
+    seen: list[Any] = []
     page = first
     offset = 0
     expected_total = 2 if key == "artists" else 3
@@ -926,9 +926,10 @@ async def test_api_seeded_pagination(
         if not page["pagination"]["hasMore"]:
             break
         offset += 1
-        page = await (
-            await client.get(f"/api/{endpoint}{separator}seed={seed}&offset={offset}")
-        ).json()
+        page_response = await client.get(
+            f"/api/{endpoint}{separator}seed={seed}&offset={offset}"
+        )
+        page = cast(dict[str, Any], await page_response.json())
     assert len(seen) == len(set(seen))
     assert len(seen) == expected_total
 
